@@ -114,6 +114,21 @@ class AssistantControllerTests {
 		assertThat(content).doesNotContain("event:done\n")
 	}
 
+	@Test
+	fun `rejects a blank question without calling the model`() {
+		// The scripted model is shared across the tests of the class, so check that the
+		// rejected request added no model call rather than that none was ever made.
+		val callsBefore = chatModel.prompts.size
+
+		val result = mockMvc.perform(post("/api/ask")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""{"question": "   "}"""))
+			.andReturn()
+
+		assertThat(result.response.status).isEqualTo(400)
+		assertThat(chatModel.prompts).hasSize(callsBefore)
+	}
+
 	/**
 	 * Ask the question over MockMvc and return the Server-Sent Events written to the
 	 * response, waiting for the run to reach a terminal event. The run is consumed by the

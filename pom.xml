@@ -59,6 +59,12 @@
 			<artifactId>spring-boot-starter-web</artifactId>
 		</dependency>
 
+		<!-- Request validation (@Valid on the ask endpoint) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-validation</artifactId>
+		</dependency>
+
 		<!-- Kotlin standard library -->
 		<dependency>
 			<groupId>org.jetbrains.kotlin</groupId>

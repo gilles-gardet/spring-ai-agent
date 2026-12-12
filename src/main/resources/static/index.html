@@ -169,6 +169,8 @@
 				if (parsed) renderEvent(entry, parsed.name, parsed.data);
 			}
 		}
+		// The stream ended without a terminal event: the server went away mid-run.
+		if (!entry.isTerminal()) entry.status('Stream ended unexpectedly');
 	}
 
 	function parseFrame(frame) {
@@ -235,10 +237,12 @@
 		el.append(questionEl, card);
 
 		let answerText = '';
+		let terminal = false;
 		const toolLines = new Map();
 
 		return {
 			el,
+			isTerminal() { return terminal; },
 			status(text) { state.textContent = text; },
 			route(route, rewritten) {
 				const badge = document.createElement('span');
@@ -282,8 +286,9 @@
 				answer.textContent = answerText;
 				if (state.textContent === 'Thinking…') state.textContent = '';
 			},
-			done() { state.textContent = 'Done'; },
+			done() { terminal = true; state.textContent = 'Done'; },
 			error(message) {
+				terminal = true;
 				card.classList.add('error');
 				state.classList.add('error');
 				state.textContent = 'Error: ' + message;
