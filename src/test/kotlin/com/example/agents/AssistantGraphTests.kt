@@ -25,9 +25,11 @@ class AssistantGraphTests {
 			.replyWithToolCall("currentWeather", """{"city": "Paris"}""")
 			.reply("It is sunny in Paris, 22°C.")
 		val research = ScriptedChatModel()
+		val polish = ScriptedChatModel()
+			.reply("Il fait beau et ensoleillé à Paris, 22°C.")
 
 		val events = AgentEventSupport
-			.drain(Agents.assistant(orchestrator, weather, research).run("What is the weather in Paris?"))
+			.drain(Agents.assistant(orchestrator, weather, research, polish).run("What is the weather in Paris?"))
 
 		// the triage node chose the weather route and rewrote the question
 		val triage = AgentEventSupport.triageOf(events)
@@ -40,12 +42,15 @@ class AssistantGraphTests {
 		assertThat(events.filterIsInstance<ToolEvent.ToolCallCompletedEvent>().single().result)
 			.contains("Current weather in Paris")
 
-		// the answer streamed from the weather specialist
+		// the answer streamed from the weather specialist, then was rewritten by polish
 		assertThat(AgentEventSupport.streamedText(events, Agents.WEATHER_AGENT))
 			.isEqualTo("It is sunny in Paris, 22°C.")
+		assertThat(AgentEventSupport.streamedText(events, Agents.POLISH_AGENT))
+			.isEqualTo("Il fait beau et ensoleillé à Paris, 22°C.")
 
-		// the run completed with the answer of the specialist
-		assertThat(AgentEventSupport.completedOutput(events)).isEqualTo("It is sunny in Paris, 22°C.")
+		// the run completed with the rewritten answer of the polish specialist
+		assertThat(AgentEventSupport.completedOutput(events))
+			.isEqualTo("Il fait beau et ensoleillé à Paris, 22°C.")
 
 		// the research specialist was not involved
 		assertThat(research.prompts).isEmpty()
@@ -58,39 +63,54 @@ class AssistantGraphTests {
 		val weather = ScriptedChatModel()
 		val research = ScriptedChatModel()
 			.reply("The water cycle evaporates, condenses, and precipitates.")
+		val polish = ScriptedChatModel()
+			.reply("Le cycle de l'eau évapore, condense et precipite.")
 
 		val events = AgentEventSupport
-			.drain(Agents.assistant(orchestrator, weather, research).run("Explain the water cycle"))
+			.drain(Agents.assistant(orchestrator, weather, research, polish).run("Explain the water cycle"))
 
 		assertThat(AgentEventSupport.triageOf(events).route).isEqualTo("research")
 		assertThat(events.filterIsInstance<ToolEvent.ToolCallStartedEvent>()).isEmpty()
 		assertThat(AgentEventSupport.streamedText(events, Agents.RESEARCH_AGENT))
 			.isEqualTo("The water cycle evaporates, condenses, and precipitates.")
+		assertThat(AgentEventSupport.streamedText(events, Agents.POLISH_AGENT))
+			.isEqualTo("Le cycle de l'eau évapore, condense et precipite.")
 		assertThat(AgentEventSupport.completedOutput(events))
-			.isEqualTo("The water cycle evaporates, condenses, and precipitates.")
+			.isEqualTo("Le cycle de l'eau évapore, condense et precipite.")
 		assertThat(weather.prompts).isEmpty()
 	}
 
 	@Test
 	fun `streams the specialist answer as multiple text deltas before the run completes`() {
 		val answer = "Sunny and warm in Paris today"
+		val rewritten = "Il fait beau et chaud à Paris aujourd'hui"
 		val orchestrator = ScriptedChatModel()
 			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
 		val weather = ScriptedChatModel()
 			.replyWithToolCall("currentWeather", """{"city": "Paris"}""")
 			.reply(answer)
+		val polish = ScriptedChatModel()
+			.reply(rewritten)
 
 		val events = AgentEventSupport
-			.drain(Agents.assistant(orchestrator, weather, ScriptedChatModel()).run("What is the weather in Paris?"))
+			.drain(Agents.assistant(orchestrator, weather, ScriptedChatModel(), polish)
+				.run("What is the weather in Paris?"))
 
-		// the answer arrived as several text deltas, not as a single frame
-		val deltas = AgentEventSupport.streamedDeltas(events, Agents.WEATHER_AGENT)
-		assertThat(deltas).hasSizeGreaterThan(1)
-		assertThat(deltas.joinToString("")).isEqualTo(answer)
+		// the answers arrived as several text deltas, not as single frames
+		val weatherDeltas = AgentEventSupport.streamedDeltas(events, Agents.WEATHER_AGENT)
+		assertThat(weatherDeltas).hasSizeGreaterThan(1)
+		assertThat(weatherDeltas.joinToString("")).isEqualTo(answer)
+		val polishDeltas = AgentEventSupport.streamedDeltas(events, Agents.POLISH_AGENT)
+		assertThat(polishDeltas).hasSizeGreaterThan(1)
+		assertThat(polishDeltas.joinToString("")).isEqualTo(rewritten)
 
-		// all the deltas were published before the run completed
-		val lastDelta = events.indexOfLast { it is ModelEvent.ModelFrameEvent && it.path == "${Agents.WEATHER_AGENT}/" }
+		// the weather deltas were published before the polish deltas, which came before
+		// the run completed
+		val lastWeatherDelta = events.indexOfLast { it is ModelEvent.ModelFrameEvent && it.path == "${Agents.WEATHER_AGENT}/" }
+		val firstPolishDelta = events.indexOfFirst { it is ModelEvent.ModelFrameEvent && it.path == "${Agents.POLISH_AGENT}/" }
+		val lastDelta = events.indexOfLast { it is ModelEvent.ModelFrameEvent && it.path == "${Agents.POLISH_AGENT}/" }
 		val completed = events.indexOfFirst { it is RunEvent.RunCompletedEvent }
+		assertThat(lastWeatherDelta).isLessThan(firstPolishDelta)
 		assertThat(lastDelta).isLessThan(completed)
 	}
 
@@ -101,9 +121,12 @@ class AssistantGraphTests {
 		val weather = ScriptedChatModel()
 			.replyWithToolCall("currentWeather", """{"city": "Paris"}""")
 			.reply("Sunny in Paris.")
+		val polish = ScriptedChatModel()
+			.reply("Il fait beau à Paris.")
 
 		AgentEventSupport
-			.drain(Agents.assistant(orchestrator, weather, ScriptedChatModel()).run("What is the weather in Paris?"))
+			.drain(Agents.assistant(orchestrator, weather, ScriptedChatModel(), polish)
+				.run("What is the weather in Paris?"))
 
 		// the weather model was instructed as a weather specialist...
 		val weatherPrompt = weather.lastPrompt().contents
@@ -113,12 +136,38 @@ class AssistantGraphTests {
 	}
 
 	@Test
+	fun `isolates the polish specialist from the conversation of the orchestrator`() {
+		val orchestrator = ScriptedChatModel()
+			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
+		val weather = ScriptedChatModel()
+			.replyWithToolCall("currentWeather", """{"city": "Paris"}""")
+			.reply("Sunny in Paris.")
+		val polish = ScriptedChatModel()
+			.reply("Il fait beau à Paris.")
+
+		AgentEventSupport
+			.drain(Agents.assistant(orchestrator, weather, ScriptedChatModel(), polish)
+				.run("What is the weather in Paris?"))
+
+		// the polish model was instructed to rewrite the answer...
+		val polishPrompt = polish.lastPrompt().contents
+		assertThat(polishPrompt).contains("You receive the answer of a specialist agent")
+		// ...with the answer of the weather specialist as its input...
+		assertThat(polishPrompt).contains("Sunny in Paris.")
+		// ...and ISOLATED, it never saw the question nor the instructions of the
+		// orchestrator
+		assertThat(polishPrompt).doesNotContain("What is the weather in Paris?")
+		assertThat(polishPrompt).doesNotContain("You are the triage step of a personal assistant")
+	}
+
+	@Test
 	fun `propagates a specialist model failure as a run failure`() {
 		val orchestrator = ScriptedChatModel()
 			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
 		val weather = ScriptedChatModel().failure("model down")
 
-		val run = Agents.assistant(orchestrator, weather, ScriptedChatModel()).run("What is the weather in Paris?")
+		val run = Agents.assistant(orchestrator, weather, ScriptedChatModel(), ScriptedChatModel())
+			.run("What is the weather in Paris?")
 		val events = mutableListOf<AgentEvent>()
 		val thrown = catchThrowableOfType(RunException::class.java) {
 			val source = run.events()

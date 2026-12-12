@@ -16,6 +16,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.request
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.context.WebApplicationContext
+import java.nio.charset.StandardCharsets
 import java.time.Duration
 
 /**
@@ -60,6 +61,7 @@ class AssistantControllerTests {
 			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
 			.replyWithToolCall("currentWeather", """{"city": "Paris"}""")
 			.reply("It is sunny in Paris.")
+			.reply("Il fait beau à Paris.")
 
 		val content = ask("What is the weather in Paris?")
 
@@ -76,12 +78,13 @@ class AssistantControllerTests {
 		assertThat(content).contains("event:tool-result\n")
 		assertThat(content).contains("Current weather in Paris")
 
-		// the answer streamed as several token frames, then the run completed
+		// the answer of the weather specialist and the rewrite of the polish specialist
+		// streamed as several token frames, then the run completed with the rewrite
 		assertThat(content.lines().count { it == "event:token" }).isGreaterThan(1)
 		assertThat(TOKEN_TEXT.findAll(content).map { it.groupValues[1] }.joinToString(""))
-			.isEqualTo("It is sunny in Paris.")
+			.isEqualTo("It is sunny in Paris.Il fait beau à Paris.")
 		assertThat(content).contains("event:done\n")
-		assertThat(content).contains("\"answer\":\"It is sunny in Paris.\"")
+		assertThat(content).contains("\"answer\":\"Il fait beau à Paris.\"")
 	}
 
 	@Test
@@ -89,6 +92,7 @@ class AssistantControllerTests {
 		chatModel
 			.reply("""{"route": "research", "question": "Explain the water cycle"}""")
 			.reply("The water cycle evaporates, condenses, and precipitates.")
+			.reply("Le cycle de l'eau evaporite, condense et precipite.")
 
 		val content = ask("Explain the water cycle")
 
@@ -96,8 +100,10 @@ class AssistantControllerTests {
 		assertThat(content).contains("\"route\":\"research\"")
 		assertThat(content).doesNotContain("event:tool\n")
 		assertThat(content.lines().count { it == "event:token" }).isGreaterThan(1)
+		assertThat(TOKEN_TEXT.findAll(content).map { it.groupValues[1] }.joinToString(""))
+			.isEqualTo("The water cycle evaporates, condenses, and precipitates.Le cycle de l'eau evaporite, condense et precipite.")
 		assertThat(content).contains("event:done\n")
-		assertThat(content).contains("\"answer\":\"The water cycle evaporates, condenses, and precipitates.\"")
+		assertThat(content).contains("\"answer\":\"Le cycle de l'eau evaporite, condense et precipite.\"")
 	}
 
 	@Test
@@ -133,6 +139,8 @@ class AssistantControllerTests {
 	 * Ask the question over MockMvc and return the Server-Sent Events written to the
 	 * response, waiting for the run to reach a terminal event. The run is consumed by the
 	 * controller on a virtual thread, which writes the frames to the response as it goes.
+	 * The response is decoded as UTF-8, the encoding of the Server-Sent Events, which the
+	 * mock does not apply by default.
 	 */
 	private fun ask(question: String): String {
 		val result = mockMvc.perform(post("/api/ask")
@@ -141,9 +149,10 @@ class AssistantControllerTests {
 			.andExpect(request().asyncStarted())
 			.andReturn()
 		await().atMost(Duration.ofSeconds(30)).untilAsserted {
-			assertThat(result.response.contentAsString).containsAnyOf("event:done", "event:error")
+			assertThat(result.response.getContentAsString(StandardCharsets.UTF_8))
+				.containsAnyOf("event:done", "event:error")
 		}
-		return result.response.contentAsString
+		return result.response.getContentAsString(StandardCharsets.UTF_8)
 	}
 
 	private companion object {

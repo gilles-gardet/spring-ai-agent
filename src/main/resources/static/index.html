@@ -106,7 +106,8 @@
 <header>
 	<h1>Spring AI Agent</h1>
 	<p>Each question is triaged by the orchestrator and routed to a specialist &mdash;
-	<strong>weather</strong> (tools) or <strong>research</strong> &mdash; then streamed back over SSE.</p>
+	<strong>weather</strong> (tools) or <strong>research</strong> &mdash; then rewritten in
+	French by the <strong>polish</strong> specialist and streamed back over SSE.</p>
 </header>
 <main>
 	<form id="ask-form">
@@ -197,7 +198,12 @@
 				entry.route(data.route, data.question);
 				break;
 			case 'agent':
-				if (data.path) entry.agent(data.phase, data.path.replace(/\/$/, ''));
+				if (data.path) {
+					entry.agent(data.phase, data.path.replace(/\/$/, ''));
+					// Each specialist answers after the previous one (polish rewrites the
+					// answer of the specialist it follows): start a fresh answer area.
+					if (data.phase === 'started') entry.resetAnswer();
+				}
 				break;
 			case 'tool':
 				entry.tool(data.name, data.arguments);
@@ -285,6 +291,10 @@
 				answerText += text;
 				answer.textContent = answerText;
 				if (state.textContent === 'Thinking…') state.textContent = '';
+			},
+			resetAnswer() {
+				answerText = '';
+				answer.textContent = '';
 			},
 			done() { terminal = true; state.textContent = 'Done'; },
 			error(message) {

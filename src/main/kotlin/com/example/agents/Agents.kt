@@ -1,6 +1,7 @@
 package com.example.agents
 
 import com.example.agents.tools.WeatherTools
+import org.springframework.ai.agent.ExecutionContextPropagation
 import org.springframework.ai.agent.chatclient.ChatClientAgent
 import org.springframework.ai.agent.graph.ModelGraphAgent
 import org.springframework.ai.agent.graph.builtins.ToolCallLoop
@@ -17,8 +18,9 @@ import org.springframework.ai.chat.model.ChatModel
  * [ModelGraphAgent] running the built-in tool call loop with weather tools, or the
  * [research][researchAgent] specialist, a [ChatClientAgent]. Both specialists run as
  * [subagents][org.springframework.ai.agent.ExecutionContextPropagation.DELEGATED] of the
- * orchestrator, on a conversation derived from its own, and the orchestrator returns the
- * answer of the specialist it routed to.
+ * orchestrator, on a conversation derived from its own. Their answer then goes to the
+ * [polish][polishAgent] specialist, an [ISOLATED][org.springframework.ai.agent.ExecutionContextPropagation.ISOLATED]
+ * subagent that rewrites it in French, and the run returns that rewritten answer.
  */
 object Agents {
 
@@ -30,6 +32,9 @@ object Agents {
 
 	/** The name of the [research][researchAgent] subagent of the [assistant][assistant]. */
 	const val RESEARCH_AGENT = "research"
+
+	/** The name of the [polish][polishAgent] subagent of the [assistant][assistant]. */
+	const val POLISH_AGENT = "polish"
 
 	private const val ORCHESTRATOR_INSTRUCTIONS = """
 		You are the triage step of a personal assistant. Read the user's question, then choose a route and rewrite the question for the specialist that will answer it.
@@ -49,32 +54,39 @@ object Agents {
 		You are a research specialist. Answer the question thoroughly, with a clear and well-structured reply.
 	"""
 
+	private const val POLISH_INSTRUCTIONS = """
+		You receive the answer of a specialist agent. Rewrite it in French, in a clear and concise way, preserving every fact, number and unit it contains. Return only the rewritten answer, without any comment or preamble.
+	"""
+
 	/**
 	 * Build the [assistant][assistant] with the given [chatModel] for the orchestrator and
-	 * both specialists, as in production where a single model serves all agents.
+	 * all specialists, as in production where a single model serves all agents.
 	 */
-	fun assistant(chatModel: ChatModel): ModelGraphAgent<String, String> = assistant(chatModel, chatModel, chatModel)
+	fun assistant(chatModel: ChatModel): ModelGraphAgent<String, String> =
+		assistant(chatModel, chatModel, chatModel, chatModel)
 
 	/**
 	 * Build the [assistant][assistant] with a distinct [chatModel] for the orchestrator,
-	 * the [weather][weatherAgent] specialist and the [research][researchAgent] specialist,
-	 * as in tests scripting each agent separately.
+	 * the [weather][weatherAgent] specialist, the [research][researchAgent] specialist and
+	 * the [polish][polishAgent] specialist, as in tests scripting each agent separately.
 	 */
-	fun assistant(orchestratorModel: ChatModel, weatherModel: ChatModel, researchModel: ChatModel): ModelGraphAgent<String, String> =
+	fun assistant(orchestratorModel: ChatModel, weatherModel: ChatModel, researchModel: ChatModel, polishModel: ChatModel): ModelGraphAgent<String, String> =
 		modelGraphAgent<String, String>(orchestratorModel) {
 			name("assistant")
-			description("Routes each question to the right specialist and returns its answer")
+			description("Routes each question to the right specialist, then rewrites the answer in French")
 			instructions(ORCHESTRATOR_INSTRUCTIONS)
 			val triage = callModelStructured<Triage>(TRIAGE_NODE)
 			val weather = subAgent(WEATHER_AGENT, weatherAgent(weatherModel))
 			val research = subAgent(RESEARCH_AGENT, researchAgent(researchModel))
+			val polish = subAgent(POLISH_AGENT, polishAgent(polishModel), ExecutionContextPropagation.ISOLATED)
 			start then triage
 			transformingEdge(triage, weather, { it.value?.route.equals("weather", ignoreCase = true) }) {
 				it.value?.question.orEmpty()
 			}
 			transformingEdge(triage, research) { it.value?.question.orEmpty() }
-			edge(weather, end)
-			edge(research, end)
+			edge(weather, polish)
+			edge(research, polish)
+			edge(polish, end)
 		}
 
 	/**
@@ -100,6 +112,22 @@ object Agents {
 		return ChatClientAgent.builder(chatClient)
 			.name(RESEARCH_AGENT)
 			.description("Researches and answers general questions")
+			.build()
+	}
+
+	/**
+	 * The polish specialist: a [ChatClientAgent] that rewrites the answer of the other
+	 * specialists in French. It runs [ISOLATED][ExecutionContextPropagation.ISOLATED]: its
+	 * conversation is empty, so it only sees its instructions and the answer to rewrite,
+	 * never the question or the conversation of the orchestrator.
+	 */
+	fun polishAgent(chatModel: ChatModel): ChatClientAgent<String, String> {
+		val chatClient = ChatClient.builder(chatModel)
+			.defaultSystem(POLISH_INSTRUCTIONS)
+			.build()
+		return ChatClientAgent.builder(chatClient)
+			.name(POLISH_AGENT)
+			.description("Rewrites the answer of a specialist in French")
 			.build()
 	}
 

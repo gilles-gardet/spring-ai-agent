@@ -36,6 +36,8 @@ class OllamaLiveTests {
 		assertThat(events.filterIsInstance<ToolEvent.ToolCallStartedEvent>().map { it.name })
 			.contains("currentWeather")
 		assertThat(AgentEventSupport.streamedText(events, Agents.WEATHER_AGENT)).isNotBlank()
+		// the polish specialist rewrote the answer of the weather specialist
+		assertThat(AgentEventSupport.streamedText(events, Agents.POLISH_AGENT)).isNotBlank()
 		assertThat(AgentEventSupport.completedOutput(events)).isNotBlank()
 	}
 
@@ -47,6 +49,7 @@ class OllamaLiveTests {
 		assertThat(AgentEventSupport.triageOf(events).route).isEqualTo("research")
 		assertThat(events.filterIsInstance<ToolEvent.ToolCallStartedEvent>()).isEmpty()
 		assertThat(AgentEventSupport.streamedText(events, Agents.RESEARCH_AGENT)).isNotBlank()
+		assertThat(AgentEventSupport.streamedText(events, Agents.POLISH_AGENT)).isNotBlank()
 		assertThat(AgentEventSupport.completedOutput(events)).isNotBlank()
 	}
 
