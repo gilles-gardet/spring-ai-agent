@@ -1,5 +1,6 @@
 package com.example.agents
 
+import com.example.agents.tools.PoiTools
 import com.example.agents.tools.WeatherTools
 import org.springframework.ai.agent.ExecutionContextPropagation
 import org.springframework.ai.agent.chatclient.ChatClientAgent
@@ -13,14 +14,18 @@ import org.springframework.ai.chat.model.ChatModel
  * The agents of the demo, built from a [ChatModel].
  *
  *
- * The [assistant][assistant] orchestrator triages each question with a structured model
- * call, then routes it to a specialist: the [weather][weatherAgent] specialist, a
- * [ModelGraphAgent] running the built-in tool call loop with weather tools, or the
- * [research][researchAgent] specialist, a [ChatClientAgent]. Both specialists run as
- * [subagents][org.springframework.ai.agent.ExecutionContextPropagation.DELEGATED] of the
- * orchestrator, on a conversation derived from its own. Their answer then goes to the
- * [polish][polishAgent] specialist, an [ISOLATED][org.springframework.ai.agent.ExecutionContextPropagation.ISOLATED]
- * subagent that rewrites it in French, and the run returns that rewritten answer.
+ * The [assistant][assistant] orchestrator triages each question with a structured model call,
+ * then routes it to the [weather][weatherAgent] specialist, a [ModelGraphAgent] running the
+ * built-in tool call loop with weather tools, or to the [guide][guideAgent] specialist, a
+ * [ChatClientAgent] with weather and points of interest tools that answers the other questions
+ * and suggests points of interest suited to the weather.
+ *
+ * The answer of the weather specialist then flows to the guide specialist, which suggests what
+ * to see or do there in that weather. The weather specialist runs as a
+ * [DELEGATED][ExecutionContextPropagation.DELEGATED] subagent of the orchestrator; the guide
+ * and the [polish][polishAgent] specialist, which rewrites the answer in French, run as
+ * [ISOLATED][ExecutionContextPropagation.ISOLATED] subagents that only see their instructions
+ * and their input. The run returns the rewritten answer.
  */
 object Agents {
 
@@ -30,8 +35,8 @@ object Agents {
 	/** The name of the [weather][weatherAgent] subagent of the [assistant][assistant]. */
 	const val WEATHER_AGENT = "weather"
 
-	/** The name of the [research][researchAgent] subagent of the [assistant][assistant]. */
-	const val RESEARCH_AGENT = "research"
+	/** The name of the [guide][guideAgent] subagent of the [assistant][assistant]. */
+	const val GUIDE_AGENT = "guide"
 
 	/** The name of the [polish][polishAgent] subagent of the [assistant][assistant]. */
 	const val POLISH_AGENT = "polish"
@@ -41,7 +46,7 @@ object Agents {
 
 		Routes:
 		- weather: the question asks about the current weather or a weather forecast of a place.
-		- research: any other question.
+		- guide: any other question, including what to see, do or visit in a place, and questions asking both for the weather and for suggestions.
 
 		Rewrite the question so that the specialist can answer it without any other context.
 	"""
@@ -50,8 +55,14 @@ object Agents {
 		You are a weather specialist. Answer questions about the weather of places using the weather tools. Call the appropriate tool with the place mentioned in the question, then answer concisely with the data it returned.
 	"""
 
-	private const val RESEARCH_INSTRUCTIONS = """
-		You are a research specialist. Answer the question thoroughly, with a clear and well-structured reply.
+	private const val GUIDE_INSTRUCTIONS = """
+		You are a local guide.
+
+		If your input is the answer of the weather specialist, it describes the weather of a place: extract the place and the weather condition from it, call the pointsOfInterest tool with them, and reply with one line about the weather, followed by a short practical suggestion of what to see or do there in that weather.
+
+		If your input is a question, answer it directly. When the question asks about the weather or about what to see, do or visit in a place, call the weather and points of interest tools and base your answer on the data they returned.
+
+		Keep replies short and practical.
 	"""
 
 	private const val POLISH_INSTRUCTIONS = """
@@ -67,25 +78,25 @@ object Agents {
 
 	/**
 	 * Build the [assistant][assistant] with a distinct [chatModel] for the orchestrator,
-	 * the [weather][weatherAgent] specialist, the [research][researchAgent] specialist and
-	 * the [polish][polishAgent] specialist, as in tests scripting each agent separately.
+	 * the [weather][weatherAgent] specialist, the [guide][guideAgent] specialist and the
+	 * [polish][polishAgent] specialist, as in tests scripting each agent separately.
 	 */
-	fun assistant(orchestratorModel: ChatModel, weatherModel: ChatModel, researchModel: ChatModel, polishModel: ChatModel): ModelGraphAgent<String, String> =
+	fun assistant(orchestratorModel: ChatModel, weatherModel: ChatModel, guideModel: ChatModel, polishModel: ChatModel): ModelGraphAgent<String, String> =
 		modelGraphAgent<String, String>(orchestratorModel) {
 			name("assistant")
-			description("Routes each question to the right specialist, then rewrites the answer in French")
+			description("Routes each question to the weather or guide specialist, then rewrites the answer in French")
 			instructions(ORCHESTRATOR_INSTRUCTIONS)
 			val triage = callModelStructured<Triage>(TRIAGE_NODE)
 			val weather = subAgent(WEATHER_AGENT, weatherAgent(weatherModel))
-			val research = subAgent(RESEARCH_AGENT, researchAgent(researchModel))
+			val guide = subAgent(GUIDE_AGENT, guideAgent(guideModel), ExecutionContextPropagation.ISOLATED)
 			val polish = subAgent(POLISH_AGENT, polishAgent(polishModel), ExecutionContextPropagation.ISOLATED)
 			start then triage
 			transformingEdge(triage, weather, { it.value?.route.equals("weather", ignoreCase = true) }) {
 				it.value?.question.orEmpty()
 			}
-			transformingEdge(triage, research) { it.value?.question.orEmpty() }
-			edge(weather, polish)
-			edge(research, polish)
+			transformingEdge(triage, guide) { it.value?.question.orEmpty() }
+			edge(weather, guide)
+			edge(guide, polish)
 			edge(polish, end)
 		}
 
@@ -102,16 +113,20 @@ object Agents {
 			.build()
 
 	/**
-	 * The research specialist: a [ChatClientAgent], instructed through the default system
-	 * text of its [ChatClient].
+	 * The guide specialist: a [ChatClientAgent] with the [weather tools][WeatherTools] and
+	 * the [points of interest tools][PoiTools], instructed through the default system text
+	 * of its [ChatClient]. It answers the questions the triage routed to it, and it suggests
+	 * points of interest suited to the weather when it receives the answer of the weather
+	 * specialist.
 	 */
-	fun researchAgent(chatModel: ChatModel): ChatClientAgent<String, String> {
+	fun guideAgent(chatModel: ChatModel): ChatClientAgent<String, String> {
 		val chatClient = ChatClient.builder(chatModel)
-			.defaultSystem(RESEARCH_INSTRUCTIONS)
+			.defaultSystem(GUIDE_INSTRUCTIONS)
+			.defaultTools(WeatherTools(), PoiTools())
 			.build()
 		return ChatClientAgent.builder(chatClient)
-			.name(RESEARCH_AGENT)
-			.description("Researches and answers general questions")
+			.name(GUIDE_AGENT)
+			.description("Suggests points of interest according to the weather and answers general questions")
 			.build()
 	}
 

@@ -36,20 +36,22 @@ class OllamaLiveTests {
 		assertThat(events.filterIsInstance<ToolEvent.ToolCallStartedEvent>().map { it.name })
 			.contains("currentWeather")
 		assertThat(AgentEventSupport.streamedText(events, Agents.WEATHER_AGENT)).isNotBlank()
-		// the polish specialist rewrote the answer of the weather specialist
-		assertThat(AgentEventSupport.streamedText(events, Agents.POLISH_AGENT)).isNotBlank()
+		// the guide specialist suggested points of interest suited to the weather
+		assertThat(events.filterIsInstance<ToolEvent.ToolCallStartedEvent>().map { it.name })
+			.contains("pointsOfInterest")
+		assertThat(AgentEventSupport.streamedText(events, Agents.GUIDE_AGENT)).isNotBlank()
 		assertThat(AgentEventSupport.completedOutput(events)).isNotBlank()
 	}
 
 	@Test
 	@Timeout(value = 5, unit = TimeUnit.MINUTES)
-	fun streamsAResearchAnswer() {
-		val events = AgentEventSupport.drain(assistant.run("Explain the water cycle in a few sentences"))
+	fun suggestsPointsOfInterestForAQuestion() {
+		val events = AgentEventSupport.drain(assistant.run("What can I do in Paris today?"))
 
-		assertThat(AgentEventSupport.triageOf(events).route).isEqualTo("research")
-		assertThat(events.filterIsInstance<ToolEvent.ToolCallStartedEvent>()).isEmpty()
-		assertThat(AgentEventSupport.streamedText(events, Agents.RESEARCH_AGENT)).isNotBlank()
-		assertThat(AgentEventSupport.streamedText(events, Agents.POLISH_AGENT)).isNotBlank()
+		assertThat(AgentEventSupport.triageOf(events).route).isEqualTo("guide")
+		assertThat(events.filterIsInstance<ToolEvent.ToolCallStartedEvent>().map { it.name })
+			.contains("pointsOfInterest")
+		assertThat(AgentEventSupport.streamedText(events, Agents.GUIDE_AGENT)).isNotBlank()
 		assertThat(AgentEventSupport.completedOutput(events)).isNotBlank()
 	}
 

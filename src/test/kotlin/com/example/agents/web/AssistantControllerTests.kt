@@ -61,7 +61,9 @@ class AssistantControllerTests {
 			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
 			.replyWithToolCall("currentWeather", """{"city": "Paris"}""")
 			.reply("It is sunny in Paris.")
-			.reply("Il fait beau à Paris.")
+			.replyWithToolCall("pointsOfInterest", """{"city": "Paris", "condition": "sunny"}""")
+			.reply("Sunny in Paris: a park picnic, an open-air market, a riverside terrace.")
+			.reply("Il fait beau à Paris : un pique-nique au parc, un marché en plein air, une terrasse au bord de l'eau.")
 
 		val content = ask("What is the weather in Paris?")
 
@@ -70,34 +72,39 @@ class AssistantControllerTests {
 		assertThat(content).contains("event:route\n")
 		assertThat(content).contains("\"route\":\"weather\"")
 
-		// the weather specialist was started and called the weather tool
+		// the weather specialist was started and called the weather tool, then the guide
+		// specialist called the points of interest tool
 		assertThat(content).contains("event:agent\n")
 		assertThat(content).contains("\"path\":\"weather/\"")
 		assertThat(content).contains("event:tool\n")
 		assertThat(content).contains("\"name\":\"currentWeather\"")
 		assertThat(content).contains("event:tool-result\n")
 		assertThat(content).contains("Current weather in Paris")
+		assertThat(content).contains("\"name\":\"pointsOfInterest\"")
+		assertThat(content).contains("Points of interest in Paris")
 
-		// the answer of the weather specialist and the rewrite of the polish specialist
-		// streamed as several token frames, then the run completed with the rewrite
+		// the answers of the weather, guide and polish specialists streamed as several
+		// token frames, then the run completed with the rewrite
 		assertThat(content.lines().count { it == "event:token" }).isGreaterThan(1)
 		assertThat(TOKEN_TEXT.findAll(content).map { it.groupValues[1] }.joinToString(""))
-			.isEqualTo("It is sunny in Paris.Il fait beau à Paris.")
+			.isEqualTo("It is sunny in Paris." +
+				"Sunny in Paris: a park picnic, an open-air market, a riverside terrace." +
+				"Il fait beau à Paris : un pique-nique au parc, un marché en plein air, une terrasse au bord de l'eau.")
 		assertThat(content).contains("event:done\n")
-		assertThat(content).contains("\"answer\":\"Il fait beau à Paris.\"")
+		assertThat(content).contains("\"answer\":\"Il fait beau à Paris : un pique-nique au parc, un marché en plein air, une terrasse au bord de l'eau.\"")
 	}
 
 	@Test
-	fun `streams a research answer as server sent events`() {
+	fun `streams a guide answer as server sent events`() {
 		chatModel
-			.reply("""{"route": "research", "question": "Explain the water cycle"}""")
+			.reply("""{"route": "guide", "question": "Explain the water cycle"}""")
 			.reply("The water cycle evaporates, condenses, and precipitates.")
 			.reply("Le cycle de l'eau evaporite, condense et precipite.")
 
 		val content = ask("Explain the water cycle")
 
 		assertThat(content).contains("event:route\n")
-		assertThat(content).contains("\"route\":\"research\"")
+		assertThat(content).contains("\"route\":\"guide\"")
 		assertThat(content).doesNotContain("event:tool\n")
 		assertThat(content.lines().count { it == "event:token" }).isGreaterThan(1)
 		assertThat(TOKEN_TEXT.findAll(content).map { it.groupValues[1] }.joinToString(""))

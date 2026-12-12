@@ -14,7 +14,7 @@
 		--muted: #8b96a8;
 		--accent: #6db1ff;
 		--weather: #7dd3a0;
-		--research: #d3a07d;
+		--guide: #d3a07d;
 		--error: #ff7d7d;
 	}
 	* { box-sizing: border-box; }
@@ -81,7 +81,7 @@
 		padding: 2px 10px;
 	}
 	.badge.weather { background: rgba(125, 211, 160, .15); color: var(--weather); }
-	.badge.research { background: rgba(211, 160, 125, .15); color: var(--research); }
+	.badge.guide { background: rgba(211, 160, 125, .15); color: var(--guide); }
 	.rewritten { color: var(--muted); font-size: 12.5px; font-style: italic; }
 	.agent-line { color: var(--muted); font-size: 12.5px; margin: 2px 0; }
 	.tools { margin: 6px 0; }
@@ -106,13 +106,14 @@
 <header>
 	<h1>Spring AI Agent</h1>
 	<p>Each question is triaged by the orchestrator and routed to a specialist &mdash;
-	<strong>weather</strong> (tools) or <strong>research</strong> &mdash; then rewritten in
-	French by the <strong>polish</strong> specialist and streamed back over SSE.</p>
+	<strong>weather</strong> (tools) or <strong>guide</strong> (points of interest) &mdash;
+	then rewritten in French by the <strong>polish</strong> specialist and streamed back
+	over SSE.</p>
 </header>
 <main>
 	<form id="ask-form">
 		<input id="question" type="text" autocomplete="off"
-			placeholder='Try "What is the weather in Paris?" or "Why is the sky blue?"' required>
+			placeholder='Try "What is the weather in Paris?" or "What can I do in Lyon today?"' required>
 		<button id="send" type="submit">Ask</button>
 	</form>
 	<section id="log"><p class="hint">Answers appear here, token by token.</p></section>
