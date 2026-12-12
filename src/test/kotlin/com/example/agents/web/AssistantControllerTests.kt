@@ -1,0 +1,144 @@
+package com.example.agents.web
+
+import com.example.agents.AgentDemoApplication
+import org.assertj.core.api.Assertions.assertThat
+import org.awaitility.Awaitility.await
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.ai.agent.test.ScriptedChatModel
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.http.MediaType
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.request
+import org.springframework.test.web.servlet.setup.MockMvcBuilders
+import org.springframework.web.context.WebApplicationContext
+import java.time.Duration
+
+/**
+ * Tests of the [AssistantController], with the Ollama chat model replaced by a scripted
+ * one (the Ollama chat auto-configuration is disabled with `spring.ai.model.chat`), so
+ * that the Server-Sent Events of a run are deterministic.
+ */
+@SpringBootTest(
+	classes = [AgentDemoApplication::class, AssistantControllerTests.ScriptedModelConfiguration::class],
+	properties = ["spring.ai.model.chat=none"]
+)
+class AssistantControllerTests {
+
+	/**
+	 * The scripted model the [assistant][com.example.agents.Agents.assistant] is built
+	 * on, in place of the Ollama chat model.
+	 */
+	@Configuration(proxyBeanMethods = false)
+	class ScriptedModelConfiguration {
+
+		@Bean
+		fun scriptedChatModel(): ScriptedChatModel = ScriptedChatModel()
+
+	}
+
+	@Autowired
+	lateinit var webApplicationContext: WebApplicationContext
+
+	@Autowired
+	lateinit var chatModel: ScriptedChatModel
+
+	private lateinit var mockMvc: MockMvc
+
+	@BeforeEach
+	fun setUp() {
+		mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build()
+	}
+
+	@Test
+	fun `streams a weather answer as server sent events`() {
+		chatModel
+			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
+			.replyWithToolCall("currentWeather", """{"city": "Paris"}""")
+			.reply("It is sunny in Paris.")
+
+		val content = ask("What is the weather in Paris?")
+
+		// the run started and the triage routed to the weather specialist
+		assertThat(content).contains("event:status\n")
+		assertThat(content).contains("event:route\n")
+		assertThat(content).contains("\"route\":\"weather\"")
+
+		// the weather specialist was started and called the weather tool
+		assertThat(content).contains("event:agent\n")
+		assertThat(content).contains("\"path\":\"weather/\"")
+		assertThat(content).contains("event:tool\n")
+		assertThat(content).contains("\"name\":\"currentWeather\"")
+		assertThat(content).contains("event:tool-result\n")
+		assertThat(content).contains("Current weather in Paris")
+
+		// the answer streamed as several token frames, then the run completed
+		assertThat(content.lines().count { it == "event:token" }).isGreaterThan(1)
+		assertThat(TOKEN_TEXT.findAll(content).map { it.groupValues[1] }.joinToString(""))
+			.isEqualTo("It is sunny in Paris.")
+		assertThat(content).contains("event:done\n")
+		assertThat(content).contains("\"answer\":\"It is sunny in Paris.\"")
+	}
+
+	@Test
+	fun `streams a research answer as server sent events`() {
+		chatModel
+			.reply("""{"route": "research", "question": "Explain the water cycle"}""")
+			.reply("The water cycle evaporates, condenses, and precipitates.")
+
+		val content = ask("Explain the water cycle")
+
+		assertThat(content).contains("event:route\n")
+		assertThat(content).contains("\"route\":\"research\"")
+		assertThat(content).doesNotContain("event:tool\n")
+		assertThat(content.lines().count { it == "event:token" }).isGreaterThan(1)
+		assertThat(content).contains("event:done\n")
+		assertThat(content).contains("\"answer\":\"The water cycle evaporates, condenses, and precipitates.\"")
+	}
+
+	@Test
+	fun `reports a model failure as a single error event`() {
+		chatModel
+			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
+			.failure("model down")
+
+		val content = ask("What is the weather in Paris?")
+
+		assertThat(content).contains("event:error\n")
+		assertThat(content).contains("\"message\":\"model down\"")
+		assertThat(content.lines().count { it == "event:error" }).isEqualTo(1)
+		assertThat(content).doesNotContain("event:done\n")
+	}
+
+	/**
+	 * Ask the question over MockMvc and return the Server-Sent Events written to the
+	 * response, waiting for the run to reach a terminal event. The run is consumed by the
+	 * controller on a virtual thread, which writes the frames to the response as it goes.
+	 */
+	private fun ask(question: String): String {
+		val result = mockMvc.perform(post("/api/ask")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""{"question": "$question"}"""))
+			.andExpect(request().asyncStarted())
+			.andReturn()
+		await().atMost(Duration.ofSeconds(30)).untilAsserted {
+			assertThat(result.response.contentAsString).containsAnyOf("event:done", "event:error")
+		}
+		return result.response.contentAsString
+	}
+
+	private companion object {
+
+		/**
+		 * The text of the `token` frames, the only frames carrying a `text` field. The
+		 * scripted answers contain no quote or backslash, so no unescaping is needed.
+		 */
+		val TOKEN_TEXT = Regex("\"text\":\"([^\"]*)\"")
+
+	}
+
+}

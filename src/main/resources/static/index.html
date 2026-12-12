@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring AI Agent Demo</title>
+<style>
+	:root {
+		color-scheme: dark;
+		--bg: #10141c;
+		--panel: #171d29;
+		--border: #2a3345;
+		--text: #e8ecf3;
+		--muted: #8b96a8;
+		--accent: #6db1ff;
+		--weather: #7dd3a0;
+		--research: #d3a07d;
+		--error: #ff7d7d;
+	}
+	* { box-sizing: border-box; }
+	body {
+		margin: 0;
+		background: var(--bg);
+		color: var(--text);
+		font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+	}
+	header {
+		padding: 28px 24px 8px;
+		max-width: 860px;
+		margin: 0 auto;
+	}
+	header h1 { margin: 0; font-size: 22px; letter-spacing: .2px; }
+	header p { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+	main { max-width: 860px; margin: 0 auto; padding: 16px 24px 64px; }
+	form { display: flex; gap: 8px; margin-bottom: 20px; }
+	input[type="text"] {
+		flex: 1;
+		padding: 10px 14px;
+		border-radius: 10px;
+		border: 1px solid var(--border);
+		background: var(--panel);
+		color: var(--text);
+		font: inherit;
+		outline: none;
+	}
+	input[type="text"]:focus { border-color: var(--accent); }
+	button {
+		padding: 10px 18px;
+		border-radius: 10px;
+		border: 1px solid var(--accent);
+		background: var(--accent);
+		color: #0b1018;
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	button:disabled { opacity: .45; cursor: default; }
+	.entry { margin-bottom: 18px; }
+	.question {
+		background: var(--panel);
+		border: 1px solid var(--border);
+		border-radius: 12px 12px 12px 4px;
+		padding: 10px 14px;
+		margin-bottom: 8px;
+		white-space: pre-wrap;
+	}
+	.card {
+		border: 1px solid var(--border);
+		border-radius: 12px 12px 4px 12px;
+		background: #141a26;
+		padding: 12px 14px;
+	}
+	.card.error { border-color: var(--error); }
+	.meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+	.badge {
+		font-size: 12px;
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: .6px;
+		border-radius: 999px;
+		padding: 2px 10px;
+	}
+	.badge.weather { background: rgba(125, 211, 160, .15); color: var(--weather); }
+	.badge.research { background: rgba(211, 160, 125, .15); color: var(--research); }
+	.rewritten { color: var(--muted); font-size: 12.5px; font-style: italic; }
+	.agent-line { color: var(--muted); font-size: 12.5px; margin: 2px 0; }
+	.tools { margin: 6px 0; }
+	.tool-line {
+		font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+		color: var(--muted);
+		background: rgba(255, 255, 255, .03);
+		border-radius: 6px;
+		padding: 3px 8px;
+		margin: 3px 0;
+		white-space: pre-wrap;
+		word-break: break-word;
+	}
+	.tool-line .ok { color: var(--weather); }
+	.answer { white-space: pre-wrap; min-height: 1em; }
+	.state { color: var(--muted); font-size: 13px; margin-top: 8px; }
+	.state.error { color: var(--error); }
+	.hint { color: var(--muted); font-size: 13.5px; }
+</style>
+</head>
+<body>
+<header>
+	<h1>Spring AI Agent</h1>
+	<p>Each question is triaged by the orchestrator and routed to a specialist &mdash;
+	<strong>weather</strong> (tools) or <strong>research</strong> &mdash; then streamed back over SSE.</p>
+</header>
+<main>
+	<form id="ask-form">
+		<input id="question" type="text" autocomplete="off"
+			placeholder='Try "What is the weather in Paris?" or "Why is the sky blue?"' required>
+		<button id="send" type="submit">Ask</button>
+	</form>
+	<section id="log"><p class="hint">Answers appear here, token by token.</p></section>
+</main>
+<script>
+	const form = document.getElementById('ask-form');
+	const input = document.getElementById('question');
+	const sendButton = document.getElementById('send');
+	const log = document.getElementById('log');
+	let running = false;
+
+	form.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		const question = input.value.trim();
+		if (!question || running) return;
+		running = true;
+		sendButton.disabled = true;
+		input.value = '';
+		const hint = log.querySelector('.hint');
+		if (hint) hint.remove();
+		const entry = createEntry(question);
+		log.appendChild(entry.el);
+		entry.el.scrollIntoView({ behavior: 'smooth', block: 'end' });
+		try {
+			await ask(question, entry);
+		} catch (err) {
+			entry.error('Request failed: ' + err.message);
+		} finally {
+			running = false;
+			sendButton.disabled = false;
+			input.focus();
+		}
+	});
+
+	// EventSource cannot POST, so we read the SSE frames from the fetch stream.
+	async function ask(question, entry) {
+		const response = await fetch('/api/ask', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream' },
+			body: JSON.stringify({ question })
+		});
+		if (!response.ok) throw new Error('HTTP ' + response.status);
+		const reader = response.body.getReader();
+		const decoder = new TextDecoder();
+		let buffer = '';
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			buffer += decoder.decode(value, { stream: true });
+			let separator;
+			while ((separator = buffer.indexOf('\n\n')) >= 0) {
+				const frame = buffer.slice(0, separator);
+				buffer = buffer.slice(separator + 2);
+				const parsed = parseFrame(frame);
+				if (parsed) renderEvent(entry, parsed.name, parsed.data);
+			}
+		}
+	}
+
+	function parseFrame(frame) {
+		let name = 'message';
+		const data = [];
+		for (const line of frame.split('\n')) {
+			if (line.startsWith('event:')) name = line.slice(6).trim();
+			else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+		}
+		if (data.length === 0) return null;
+		try {
+			return { name, data: JSON.parse(data.join('\n')) };
+		} catch (err) {
+			return { name, data: { message: data.join('\n') } };
+		}
+	}
+
+	function renderEvent(entry, name, data) {
+		switch (name) {
+			case 'status':
+				if (data.phase === 'started') entry.status('Thinking…');
+				break;
+			case 'route':
+				entry.route(data.route, data.question);
+				break;
+			case 'agent':
+				if (data.path) entry.agent(data.phase, data.path.replace(/\/$/, ''));
+				break;
+			case 'tool':
+				entry.tool(data.name, data.arguments);
+				break;
+			case 'tool-result':
+				entry.toolResult(data.name, data.result);
+				break;
+			case 'token':
+				entry.token(data.text);
+				break;
+			case 'done':
+				entry.done();
+				break;
+			case 'error':
+				entry.error(data.message || 'Unknown error');
+				break;
+		}
+	}
+
+	function createEntry(question) {
+		const el = document.createElement('article');
+		el.className = 'entry';
+		const questionEl = document.createElement('div');
+		questionEl.className = 'question';
+		questionEl.textContent = question;
+		const card = document.createElement('div');
+		card.className = 'card';
+		const meta = document.createElement('div');
+		meta.className = 'meta';
+		const tools = document.createElement('div');
+		tools.className = 'tools';
+		const answer = document.createElement('div');
+		answer.className = 'answer';
+		const state = document.createElement('div');
+		state.className = 'state';
+		card.append(meta, tools, answer, state);
+		el.append(questionEl, card);
+
+		let answerText = '';
+		const toolLines = new Map();
+
+		return {
+			el,
+			status(text) { state.textContent = text; },
+			route(route, rewritten) {
+				const badge = document.createElement('span');
+				badge.className = 'badge ' + route;
+				badge.textContent = route;
+				meta.appendChild(badge);
+				if (rewritten) {
+					const note = document.createElement('span');
+					note.className = 'rewritten';
+					note.textContent = '→ "' + rewritten + '"';
+					meta.appendChild(note);
+				}
+				state.textContent = '';
+			},
+			agent(phase, agent) {
+				const line = document.createElement('div');
+				line.className = 'agent-line';
+				line.textContent = phase === 'started'
+					? '↳ ' + agent + ' specialist started'
+					: '✓ ' + agent + ' specialist completed';
+				tools.appendChild(line);
+			},
+			tool(name, arguments) {
+				const line = document.createElement('div');
+				line.className = 'tool-line';
+				line.textContent = '⚙ ' + name + ' ' + (arguments || '');
+				tools.appendChild(line);
+				toolLines.set(name, line);
+			},
+			toolResult(name, result) {
+				const line = toolLines.get(name);
+				if (line) {
+					const ok = document.createElement('span');
+					ok.className = 'ok';
+					ok.textContent = ' → ' + truncate(result, 160);
+					line.appendChild(ok);
+				}
+			},
+			token(text) {
+				answerText += text;
+				answer.textContent = answerText;
+				if (state.textContent === 'Thinking…') state.textContent = '';
+			},
+			done() { state.textContent = 'Done'; },
+			error(message) {
+				card.classList.add('error');
+				state.classList.add('error');
+				state.textContent = 'Error: ' + message;
+			}
+		};
+	}
+
+	function truncate(text, max) {
+		if (typeof text !== 'string') text = String(text ?? '');
+		return text.length > max ? text.slice(0, max) + '…' : text;
+	}
+</script>
+</body>
+</html>
