@@ -1,4 +1,4 @@
-package com.example.agents
+package com.example.agents.assistant
 
 /**
  * The structured output of the assistant's [triage][Agents.TRIAGE_NODE] node: the

@@ -31,7 +31,7 @@ import java.time.Duration
 class AssistantControllerTests {
 
 	/**
-	 * The scripted model the [assistant][com.example.agents.Agents.assistant] is built
+	 * The scripted model the [assistant][com.example.agents.assistant.Agents.assistant] is built
 	 * on, in place of the Ollama chat model.
 	 */
 	@Configuration(proxyBeanMethods = false)

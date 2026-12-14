@@ -1,4 +1,4 @@
-package com.example.agents
+package com.example.agents.assistant
 
 import com.example.agents.tools.PoiTools
 import com.example.agents.tools.WeatherTools

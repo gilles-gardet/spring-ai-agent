@@ -1,5 +1,7 @@
 package com.example.agents
 
+import com.example.agents.assistant.Agents
+import com.example.agents.assistant.Triage
 import org.assertj.core.api.Assertions.assertThat
 import org.springframework.ai.agent.AgentEvent
 import org.springframework.ai.agent.AgentRun

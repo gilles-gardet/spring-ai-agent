@@ -1,7 +1,7 @@
 package com.example.agents.web
 
-import com.example.agents.Agents
-import com.example.agents.Triage
+import com.example.agents.assistant.Agents
+import com.example.agents.assistant.Triage
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotBlank
 import org.springframework.ai.agent.AgentLifecycleEvent

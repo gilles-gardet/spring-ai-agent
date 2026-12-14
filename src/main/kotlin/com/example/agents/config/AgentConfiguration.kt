@@ -1,6 +1,6 @@
 package com.example.agents.config
 
-import com.example.agents.Agents
+import com.example.agents.assistant.Agents
 import org.springframework.ai.agent.graph.ModelGraphAgent
 import org.springframework.ai.chat.model.ChatModel
 import org.springframework.context.annotation.Bean

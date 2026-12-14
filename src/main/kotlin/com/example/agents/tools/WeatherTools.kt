@@ -5,7 +5,7 @@ import org.springframework.ai.tool.annotation.ToolParam
 import kotlin.random.Random
 
 /**
- * The weather tools the [weather specialist][com.example.agents.Agents.weatherAgent] can
+ * The weather tools the [weather specialist][com.example.agents.assistant.Agents.weatherAgent] can
  * call. The data is simulated deterministically from the city name, so the demo has no
  * external dependency and the offline tests get stable answers.
  */

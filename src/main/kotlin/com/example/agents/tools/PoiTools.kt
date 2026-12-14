@@ -5,7 +5,7 @@ import org.springframework.ai.tool.annotation.ToolParam
 import kotlin.random.Random
 
 /**
- * The points of interest tools the [guide specialist][com.example.agents.Agents.guideAgent]
+ * The points of interest tools the [guide specialist][com.example.agents.assistant.Agents.guideAgent]
  * can call. The suggestions are simulated deterministically from the city name and the weather
  * condition, so the demo has no external dependency and the offline tests get stable answers.
  */
