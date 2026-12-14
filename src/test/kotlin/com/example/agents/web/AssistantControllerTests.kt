@@ -58,7 +58,7 @@ class AssistantControllerTests {
 	@Test
 	fun `streams a weather answer as server sent events`() {
 		chatModel
-			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
+			.reply("""{"route": "WEATHER", "question": "What is the weather in Paris?"}""")
 			.replyWithToolCall("currentWeather", """{"city": "Paris"}""")
 			.reply("It is sunny in Paris.")
 			.replyWithToolCall("pointsOfInterest", """{"city": "Paris", "condition": "sunny"}""")
@@ -70,7 +70,7 @@ class AssistantControllerTests {
 		// the run started and the triage routed to the weather specialist
 		assertThat(content).contains("event:status\n")
 		assertThat(content).contains("event:route\n")
-		assertThat(content).contains("\"route\":\"weather\"")
+		assertThat(content).contains("\"route\":\"WEATHER\"")
 
 		// the weather specialist was started and called the weather tool, then the guide
 		// specialist called the points of interest tool
@@ -97,14 +97,14 @@ class AssistantControllerTests {
 	@Test
 	fun `streams a guide answer as server sent events`() {
 		chatModel
-			.reply("""{"route": "guide", "question": "Explain the water cycle"}""")
+			.reply("""{"route": "GUIDE", "question": "Explain the water cycle"}""")
 			.reply("The water cycle evaporates, condenses, and precipitates.")
 			.reply("Le cycle de l'eau evaporite, condense et precipite.")
 
 		val content = ask("Explain the water cycle")
 
 		assertThat(content).contains("event:route\n")
-		assertThat(content).contains("\"route\":\"guide\"")
+		assertThat(content).contains("\"route\":\"GUIDE\"")
 		assertThat(content).doesNotContain("event:tool\n")
 		assertThat(content.lines().count { it == "event:token" }).isGreaterThan(1)
 		assertThat(TOKEN_TEXT.findAll(content).map { it.groupValues[1] }.joinToString(""))
@@ -116,7 +116,7 @@ class AssistantControllerTests {
 	@Test
 	fun `reports a model failure as a single error event`() {
 		chatModel
-			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
+			.reply("""{"route": "WEATHER", "question": "What is the weather in Paris?"}""")
 			.failure("model down")
 
 		val content = ask("What is the weather in Paris?")

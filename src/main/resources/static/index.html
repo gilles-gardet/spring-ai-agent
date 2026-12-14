@@ -252,9 +252,10 @@
 			isTerminal() { return terminal; },
 			status(text) { state.textContent = text; },
 			route(route, rewritten) {
+				const value = route.toLowerCase();
 				const badge = document.createElement('span');
-				badge.className = 'badge ' + route;
-				badge.textContent = route;
+				badge.className = 'badge ' + value;
+				badge.textContent = value;
 				meta.appendChild(badge);
 				if (rewritten) {
 					const note = document.createElement('span');

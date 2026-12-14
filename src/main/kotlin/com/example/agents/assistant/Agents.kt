@@ -1,5 +1,7 @@
 package com.example.agents.assistant
 
+import com.example.agents.model.Triage
+import com.example.agents.model.TriageRoute
 import com.example.agents.tools.PoiTools
 import com.example.agents.tools.WeatherTools
 import org.springframework.ai.agent.ExecutionContextPropagation
@@ -9,6 +11,8 @@ import org.springframework.ai.agent.graph.builtins.ToolCallLoop
 import org.springframework.ai.agent.graph.modelGraphAgent
 import org.springframework.ai.chat.client.ChatClient
 import org.springframework.ai.chat.model.ChatModel
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
 
 /**
  * The agents of the demo, built from a [ChatModel].
@@ -27,6 +31,7 @@ import org.springframework.ai.chat.model.ChatModel
  * [ISOLATED][ExecutionContextPropagation.ISOLATED] subagents that only see their instructions
  * and their input. The run returns the rewritten answer.
  */
+@Configuration(proxyBeanMethods = false)
 object Agents {
 
 	/** The name of the triage node of the [assistant][assistant]. */
@@ -45,8 +50,8 @@ object Agents {
 		You are the triage step of a personal assistant. Read the user's question, then choose a route and rewrite the question for the specialist that will answer it.
 
 		Routes:
-		- weather: the question asks about the current weather or a weather forecast of a place.
-		- guide: any other question, including what to see, do or visit in a place, and questions asking both for the weather and for suggestions.
+		- WEATHER: the question asks about the current weather or a weather forecast of a place.
+		- GUIDE: any other question, including what to see, do or visit in a place, and questions asking both for the weather and for suggestions.
 
 		Rewrite the question so that the specialist can answer it without any other context.
 	"""
@@ -70,9 +75,10 @@ object Agents {
 	"""
 
 	/**
-	 * Build the [assistant][assistant] with the given [chatModel] for the orchestrator and
-	 * all specialists, as in production where a single model serves all agents.
+	 * Expose the [assistant][assistant] as a bean on the auto-configured [ChatModel], a
+	 * single model serving the orchestrator and all specialists as in production.
 	 */
+	@Bean
 	fun assistant(chatModel: ChatModel): ModelGraphAgent<String, String> =
 		assistant(chatModel, chatModel, chatModel, chatModel)
 
@@ -91,7 +97,7 @@ object Agents {
 			val guide = subAgent(GUIDE_AGENT, guideAgent(guideModel), ExecutionContextPropagation.ISOLATED)
 			val polish = subAgent(POLISH_AGENT, polishAgent(polishModel), ExecutionContextPropagation.ISOLATED)
 			start then triage
-			transformingEdge(triage, weather, { it.value?.route.equals("weather", ignoreCase = true) }) {
+			transformingEdge(triage, weather, { TriageRoute.WEATHER == it.value?.route }) {
 				it.value?.question.orEmpty()
 			}
 			transformingEdge(triage, guide) { it.value?.question.orEmpty() }

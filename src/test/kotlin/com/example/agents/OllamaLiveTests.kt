@@ -1,6 +1,7 @@
 package com.example.agents
 
 import com.example.agents.assistant.Agents
+import com.example.agents.model.TriageRoute
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
@@ -18,8 +19,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Live tests of the [assistant][Agents.assistant] on the real Ollama server of the demo,
- * skipped when that server is not reachable. They verify the integration end to end:
- * triage by the model, routing to a specialist, tool calls, and streaming.
+ * skipped when `OLLAMA_BASE_URL` is unset or that server is not reachable. They verify
+ * the integration end to end: triage by the model, routing to a specialist, tool calls,
+ * and streaming.
  */
 @SpringBootTest
 @EnabledIf("ollamaReachable")
@@ -33,7 +35,7 @@ class OllamaLiveTests {
 	fun streamsAWeatherAnswer() {
 		val events = AgentEventSupport.drain(assistant.run("What is the weather in Paris?"))
 
-		assertThat(AgentEventSupport.triageOf(events).route).isEqualTo("weather")
+		assertThat(AgentEventSupport.triageOf(events).route).isEqualTo(TriageRoute.WEATHER)
 		assertThat(events.filterIsInstance<ToolEvent.ToolCallStartedEvent>().map { it.name })
 			.contains("currentWeather")
 		assertThat(AgentEventSupport.streamedText(events, Agents.WEATHER_AGENT)).isNotBlank()
@@ -49,7 +51,7 @@ class OllamaLiveTests {
 	fun suggestsPointsOfInterestForAQuestion() {
 		val events = AgentEventSupport.drain(assistant.run("What can I do in Paris today?"))
 
-		assertThat(AgentEventSupport.triageOf(events).route).isEqualTo("guide")
+		assertThat(AgentEventSupport.triageOf(events).route).isEqualTo(TriageRoute.GUIDE)
 		assertThat(events.filterIsInstance<ToolEvent.ToolCallStartedEvent>().map { it.name })
 			.contains("pointsOfInterest")
 		assertThat(AgentEventSupport.streamedText(events, Agents.GUIDE_AGENT)).isNotBlank()
@@ -59,21 +61,23 @@ class OllamaLiveTests {
 	companion object {
 
 		/**
-		 * Whether the Ollama server of the demo is reachable, so that the live tests are
-		 * skipped when it is not.
+		 * Whether the Ollama server pointed to by `OLLAMA_BASE_URL` is reachable, so that
+		 * the live tests are skipped when the variable is unset or the server is down.
 		 */
 		@JvmStatic
-		fun ollamaReachable(): Boolean = try {
-			val baseUrl = System.getenv("OLLAMA_BASE_URL") ?: "http://localhost:11434"
-			val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
-			val request = HttpRequest.newBuilder(URI.create("$baseUrl/api/tags"))
-				.timeout(Duration.ofSeconds(3))
-				.GET()
-				.build()
-			client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode() == 200
-		}
-		catch (ex: Exception) {
-			false
+		fun ollamaReachable(): Boolean {
+			val baseUrl = System.getenv("OLLAMA_BASE_URL") ?: return false
+			return try {
+				val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()
+				val request = HttpRequest.newBuilder(URI.create("$baseUrl/api/tags"))
+					.timeout(Duration.ofSeconds(3))
+					.GET()
+					.build()
+				client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode() == 200
+			}
+			catch (ex: Exception) {
+				false
+			}
 		}
 
 	}

@@ -1,6 +1,7 @@
 package com.example.agents
 
 import com.example.agents.assistant.Agents
+import com.example.agents.model.TriageRoute
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.catchThrowableOfType
 import org.junit.jupiter.api.Test
@@ -21,7 +22,7 @@ class AssistantGraphTests {
 	@Test
 	fun `routes a weather question to the weather specialist and suggests points of interest`() {
 		val orchestrator = ScriptedChatModel()
-			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
+			.reply("""{"route": "WEATHER", "question": "What is the weather in Paris?"}""")
 		val weather = ScriptedChatModel()
 			.replyWithToolCall("currentWeather", """{"city": "Paris"}""")
 			.reply("It is sunny in Paris, 22°C.")
@@ -36,7 +37,7 @@ class AssistantGraphTests {
 
 		// the triage node chose the weather route and rewrote the question
 		val triage = AgentEventSupport.triageOf(events)
-		assertThat(triage.route).isEqualTo("weather")
+		assertThat(triage.route).isEqualTo(TriageRoute.WEATHER)
 		assertThat(triage.question).isEqualTo("What is the weather in Paris?")
 
 		// the weather specialist called the weather tool, then the guide specialist
@@ -64,7 +65,7 @@ class AssistantGraphTests {
 	@Test
 	fun `routes a general question to the guide specialist without tools`() {
 		val orchestrator = ScriptedChatModel()
-			.reply("""{"route": "guide", "question": "Explain the water cycle"}""")
+			.reply("""{"route": "GUIDE", "question": "Explain the water cycle"}""")
 		val weather = ScriptedChatModel()
 		val guide = ScriptedChatModel()
 			.reply("The water cycle evaporates, condenses, and precipitates.")
@@ -74,7 +75,7 @@ class AssistantGraphTests {
 		val events = AgentEventSupport
 			.drain(Agents.assistant(orchestrator, weather, guide, polish).run("Explain the water cycle"))
 
-		assertThat(AgentEventSupport.triageOf(events).route).isEqualTo("guide")
+		assertThat(AgentEventSupport.triageOf(events).route).isEqualTo(TriageRoute.GUIDE)
 		// a general question needs no tool: the guide specialist answered from its knowledge
 		assertThat(events.filterIsInstance<ToolEvent.ToolCallStartedEvent>()).isEmpty()
 		assertThat(AgentEventSupport.streamedText(events, Agents.GUIDE_AGENT))
@@ -90,7 +91,7 @@ class AssistantGraphTests {
 		val suggestions = "Sunny in Paris: a park picnic, an open-air market, a riverside terrace"
 		val rewritten = "Il fait beau et chaud à Paris aujourd'hui"
 		val orchestrator = ScriptedChatModel()
-			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
+			.reply("""{"route": "WEATHER", "question": "What is the weather in Paris?"}""")
 		val weather = ScriptedChatModel()
 			.replyWithToolCall("currentWeather", """{"city": "Paris"}""")
 			.reply(answer)
@@ -131,7 +132,7 @@ class AssistantGraphTests {
 	@Test
 	fun `keeps the orchestrator instructions away from the specialists`() {
 		val orchestrator = ScriptedChatModel()
-			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
+			.reply("""{"route": "WEATHER", "question": "What is the weather in Paris?"}""")
 		val weather = ScriptedChatModel()
 			.replyWithToolCall("currentWeather", """{"city": "Paris"}""")
 			.reply("Sunny in Paris.")
@@ -154,7 +155,7 @@ class AssistantGraphTests {
 	@Test
 	fun `isolates the guide and polish specialists from the conversation of the orchestrator`() {
 		val orchestrator = ScriptedChatModel()
-			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
+			.reply("""{"route": "WEATHER", "question": "What is the weather in Paris?"}""")
 		val weather = ScriptedChatModel()
 			.replyWithToolCall("currentWeather", """{"city": "Paris"}""")
 			.reply("Sunny in Paris.")
@@ -192,7 +193,7 @@ class AssistantGraphTests {
 	@Test
 	fun `propagates a specialist model failure as a run failure`() {
 		val orchestrator = ScriptedChatModel()
-			.reply("""{"route": "weather", "question": "What is the weather in Paris?"}""")
+			.reply("""{"route": "WEATHER", "question": "What is the weather in Paris?"}""")
 		val weather = ScriptedChatModel().failure("model down")
 
 		val run = Agents.assistant(orchestrator, weather, ScriptedChatModel(), ScriptedChatModel())
