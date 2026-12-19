@@ -3,6 +3,7 @@ package com.example.agents
 import com.example.agents.assistant.Agents
 import com.example.agents.model.TriageRoute
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.condition.EnabledIf
@@ -32,6 +33,7 @@ class OllamaLiveTests {
 
 	@Test
 	@Timeout(value = 5, unit = TimeUnit.MINUTES)
+	@DisplayName("🎉 Streams a weather answer")
 	fun streamsAWeatherAnswer() {
 		val events = AgentEventSupport.drain(assistant.run("What is the weather in Paris?"))
 
@@ -48,6 +50,7 @@ class OllamaLiveTests {
 
 	@Test
 	@Timeout(value = 5, unit = TimeUnit.MINUTES)
+	@DisplayName("🎉 Suggests points of interest for a question")
 	fun suggestsPointsOfInterestForAQuestion() {
 		val events = AgentEventSupport.drain(assistant.run("What can I do in Paris today?"))
 

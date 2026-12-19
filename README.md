@@ -74,4 +74,4 @@ Open http://localhost:8080 and ask a question, for example:
 mvn test
 ```
 
-The graph tests run offline with scripted models; `OllamaLiveTests` runs against the real Ollama server and is skipped when it is unreachable.
+The graph tests run offline with scripted models; `OllamaLiveTests` runs against the real Ollama server and is skipped when `OLLAMA_BASE_URL` is unset or the server is unreachable.

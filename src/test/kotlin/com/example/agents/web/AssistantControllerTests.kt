@@ -4,6 +4,7 @@ import com.example.agents.AgentDemoApplication
 import org.assertj.core.api.Assertions.assertThat
 import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.springframework.ai.agent.test.ScriptedChatModel
 import org.springframework.beans.factory.annotation.Autowired
@@ -56,7 +57,8 @@ class AssistantControllerTests {
 	}
 
 	@Test
-	fun `streams a weather answer as server sent events`() {
+	@DisplayName("🎉 Streams a weather answer as server sent events")
+	fun streamsWeatherAnswerAsServerSentEvents() {
 		chatModel
 			.reply("""{"route": "WEATHER", "question": "What is the weather in Paris?"}""")
 			.replyWithToolCall("currentWeather", """{"city": "Paris"}""")
@@ -85,7 +87,7 @@ class AssistantControllerTests {
 
 		// the answers of the weather, guide and polish specialists streamed as several
 		// token frames, then the run completed with the rewrite
-		assertThat(content.lines().count { it == "event:token" }).isGreaterThan(1)
+		assertThat(content.lines().count { "event:token" == it }).isGreaterThan(1)
 		assertThat(TOKEN_TEXT.findAll(content).map { it.groupValues[1] }.joinToString(""))
 			.isEqualTo("It is sunny in Paris." +
 				"Sunny in Paris: a park picnic, an open-air market, a riverside terrace." +
@@ -95,7 +97,8 @@ class AssistantControllerTests {
 	}
 
 	@Test
-	fun `streams a guide answer as server sent events`() {
+	@DisplayName("🎉 Streams a guide answer as server sent events")
+	fun streamsGuideAnswerAsServerSentEvents() {
 		chatModel
 			.reply("""{"route": "GUIDE", "question": "Explain the water cycle"}""")
 			.reply("The water cycle evaporates, condenses, and precipitates.")
@@ -106,7 +109,7 @@ class AssistantControllerTests {
 		assertThat(content).contains("event:route\n")
 		assertThat(content).contains("\"route\":\"GUIDE\"")
 		assertThat(content).doesNotContain("event:tool\n")
-		assertThat(content.lines().count { it == "event:token" }).isGreaterThan(1)
+		assertThat(content.lines().count { "event:token" == it }).isGreaterThan(1)
 		assertThat(TOKEN_TEXT.findAll(content).map { it.groupValues[1] }.joinToString(""))
 			.isEqualTo("The water cycle evaporates, condenses, and precipitates.Le cycle de l'eau evaporite, condense et precipite.")
 		assertThat(content).contains("event:done\n")
@@ -114,7 +117,8 @@ class AssistantControllerTests {
 	}
 
 	@Test
-	fun `reports a model failure as a single error event`() {
+	@DisplayName("💩 Reports a model failure as a single error event")
+	fun reportsModelFailureAsSingleErrorEvent() {
 		chatModel
 			.reply("""{"route": "WEATHER", "question": "What is the weather in Paris?"}""")
 			.failure("model down")
@@ -123,12 +127,13 @@ class AssistantControllerTests {
 
 		assertThat(content).contains("event:error\n")
 		assertThat(content).contains("\"message\":\"model down\"")
-		assertThat(content.lines().count { it == "event:error" }).isEqualTo(1)
+		assertThat(content.lines().count { "event:error" == it }).isEqualTo(1)
 		assertThat(content).doesNotContain("event:done\n")
 	}
 
 	@Test
-	fun `rejects a blank question without calling the model`() {
+	@DisplayName("💩 Rejects a blank question without calling the model")
+	fun rejectsBlankQuestionWithoutCallingModel() {
 		// The scripted model is shared across the tests of the class, so check that the
 		// rejected request added no model call rather than that none was ever made.
 		val callsBefore = chatModel.prompts.size

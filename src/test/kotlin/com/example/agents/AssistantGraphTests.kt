@@ -4,6 +4,7 @@ import com.example.agents.assistant.Agents
 import com.example.agents.model.TriageRoute
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.catchThrowableOfType
+import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.springframework.ai.agent.AgentEvent
 import org.springframework.ai.agent.RunEvent
@@ -11,7 +12,6 @@ import org.springframework.ai.agent.RunException
 import org.springframework.ai.agent.model.ModelEvent
 import org.springframework.ai.agent.test.ScriptedChatModel
 import org.springframework.ai.agent.tools.ToolEvent
-import org.springframework.ai.chat.model.frame.ChatModelFrame
 
 /**
  * Offline tests of the [assistant][Agents.assistant] graph, with a scripted model per
@@ -20,7 +20,8 @@ import org.springframework.ai.chat.model.frame.ChatModelFrame
 class AssistantGraphTests {
 
 	@Test
-	fun `routes a weather question to the weather specialist and suggests points of interest`() {
+	@DisplayName("🎉 Routes a weather question to the weather specialist and suggests points of interest")
+	fun routesWeatherQuestionToWeatherSpecialist() {
 		val orchestrator = ScriptedChatModel()
 			.reply("""{"route": "WEATHER", "question": "What is the weather in Paris?"}""")
 		val weather = ScriptedChatModel()
@@ -63,7 +64,8 @@ class AssistantGraphTests {
 	}
 
 	@Test
-	fun `routes a general question to the guide specialist without tools`() {
+	@DisplayName("🎉 Routes a general question to the guide specialist without tools")
+	fun routesGeneralQuestionToGuideWithoutTools() {
 		val orchestrator = ScriptedChatModel()
 			.reply("""{"route": "GUIDE", "question": "Explain the water cycle"}""")
 		val weather = ScriptedChatModel()
@@ -86,7 +88,8 @@ class AssistantGraphTests {
 	}
 
 	@Test
-	fun `streams the specialist answers as multiple text deltas before the run completes`() {
+	@DisplayName("🎉 Streams the specialist answers as multiple text deltas before the run completes")
+	fun streamsSpecialistAnswersAsTextDeltas() {
 		val answer = "Sunny and warm in Paris today"
 		val suggestions = "Sunny in Paris: a park picnic, an open-air market, a riverside terrace"
 		val rewritten = "Il fait beau et chaud à Paris aujourd'hui"
@@ -130,7 +133,8 @@ class AssistantGraphTests {
 	}
 
 	@Test
-	fun `keeps the orchestrator instructions away from the specialists`() {
+	@DisplayName("🎉 Keeps the orchestrator instructions away from the specialists")
+	fun keepsOrchestratorInstructionsAwayFromSpecialists() {
 		val orchestrator = ScriptedChatModel()
 			.reply("""{"route": "WEATHER", "question": "What is the weather in Paris?"}""")
 		val weather = ScriptedChatModel()
@@ -153,7 +157,8 @@ class AssistantGraphTests {
 	}
 
 	@Test
-	fun `isolates the guide and polish specialists from the conversation of the orchestrator`() {
+	@DisplayName("🎉 Isolates the guide and polish specialists from the conversation of the orchestrator")
+	fun isolatesGuideAndPolishFromOrchestratorConversation() {
 		val orchestrator = ScriptedChatModel()
 			.reply("""{"route": "WEATHER", "question": "What is the weather in Paris?"}""")
 		val weather = ScriptedChatModel()
@@ -191,7 +196,8 @@ class AssistantGraphTests {
 	}
 
 	@Test
-	fun `propagates a specialist model failure as a run failure`() {
+	@DisplayName("💩 Propagates a specialist model failure as a run failure")
+	fun propagatesSpecialistFailureAsRunFailure() {
 		val orchestrator = ScriptedChatModel()
 			.reply("""{"route": "WEATHER", "question": "What is the weather in Paris?"}""")
 		val weather = ScriptedChatModel().failure("model down")

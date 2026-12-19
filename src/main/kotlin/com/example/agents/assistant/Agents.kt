@@ -17,33 +17,18 @@ import org.springframework.context.annotation.Configuration
 /**
  * The agents of the demo, built from a [ChatModel].
  *
- *
- * The [assistant][assistant] orchestrator triages each question with a structured model call,
- * then routes it to the [weather][weatherAgent] specialist, a [ModelGraphAgent] running the
- * built-in tool call loop with weather tools, or to the [guide][guideAgent] specialist, a
- * [ChatClientAgent] with weather and points of interest tools that answers the other questions
- * and suggests points of interest suited to the weather.
- *
- * The answer of the weather specialist then flows to the guide specialist, which suggests what
- * to see or do there in that weather. The weather specialist runs as a
- * [DELEGATED][ExecutionContextPropagation.DELEGATED] subagent of the orchestrator; the guide
- * and the [polish][polishAgent] specialist, which rewrites the answer in French, run as
- * [ISOLATED][ExecutionContextPropagation.ISOLATED] subagents that only see their instructions
- * and their input. The run returns the rewritten answer.
+ * Note: the [assistant][assistant] orchestrator triages each question with a structured
+ * model call and routes it to the [weather][weatherAgent] or [guide][guideAgent] specialist;
+ * the answer of the weather specialist then flows to the guide specialist, and the run
+ * returns the answer rewritten in French by the [polish][polishAgent] specialist. The
+ * weather specialist runs as a delegated subagent; the guide and the polish specialists run
+ * isolated, seeing only their instructions and their input.
  */
 @Configuration(proxyBeanMethods = false)
 object Agents {
-
-	/** The name of the triage node of the [assistant][assistant]. */
 	const val TRIAGE_NODE = "triage"
-
-	/** The name of the [weather][weatherAgent] subagent of the [assistant][assistant]. */
 	const val WEATHER_AGENT = "weather"
-
-	/** The name of the [guide][guideAgent] subagent of the [assistant][assistant]. */
 	const val GUIDE_AGENT = "guide"
-
-	/** The name of the [polish][polishAgent] subagent of the [assistant][assistant]. */
 	const val POLISH_AGENT = "polish"
 
 	private const val ORCHESTRATOR_INSTRUCTIONS = """
